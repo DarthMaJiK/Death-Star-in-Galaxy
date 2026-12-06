@@ -31,10 +31,10 @@ std::uint32_t SystemCoreClock = 16'000'000U;
 
 extern "C" int __low_level_init(void)
 {
-  // Switch on external 16 MHz oscillator
+  // Switch on internal 16 MHz oscillator (HSI, не внешний HSE)
   RCC::CR::HSION::On::Set();
   while (RCC::CR::HSIRDY::NotReady::IsSet()) { }
-  // Switch system clock on external oscillator
+  // Switch system clock on internal oscillator
   RCC::CFGR::SW::Hsi::Set();
   while (!RCC::CFGR::SWS::Hsi::IsSet()) { }
 
@@ -118,8 +118,9 @@ int main()
 === 1.3. Совмещённый режим (5 секунд «ёлочка», 5 секунд «шахматка»)
 
 Следующей задачей было объединение двух режимов с цикличным
-переключением. Число повторов каждого режима подобрано так, чтобы
-каждая фаза длилась примерно 5 секунд.
+переключением. Длительность одной задержки ≈ 0,19 с, поэтому число
+повторов подобрано так, чтобы фаза каждого режима длилась около 5 с:
+«ёлочка» — 3 · 8 · 0,19 ≈ 4,6 с, «шахматка» — 7 · 4 · 0,19 ≈ 5,3 с.
 
 [source,cpp]
 ----
@@ -135,7 +136,7 @@ int main(void)
 
   while (1)
   {
-    // Режим "Елочка" (3 цикла для ~5 секунд)
+    // Режим "Елочка" (3 цикла по 8 задержек ≈ 4,6 с)
     for (int count = 0; count < 3; ++count)
     {
       GPIOA::ODR::ODR5::High::Set();
@@ -156,8 +157,8 @@ int main(void)
       delay(1000000);
     }
 
-    // Режим "Шахматка" (5 циклов для ~5 секунд)
-    for (int count = 0; count < 5; ++count)
+    // Режим "Шахматка" (7 циклов по 4 задержки ≈ 5,3 с)
+    for (int count = 0; count < 7; ++count)
     {
       GPIOA::ODR::ODR5::High::Set();
       GPIOC::ODR::ODR8::High::Set();
@@ -205,14 +206,12 @@ interface IPin {
     + Set()
     + Reset()
     + Toggle()
-    + GetState() : bool
 }
 
 class Pin<T, num> {
     + Set()
     + Reset()
     + Toggle()
-    + GetState() : bool
 }
 
 interface ILed {
@@ -252,7 +251,6 @@ class IPin
     virtual void Set() = 0;
     virtual void Reset() = 0;
     virtual void Toggle() = 0;
-    virtual bool GetState() const = 0;
 };
 
 #endif
@@ -269,7 +267,6 @@ class IPin
 #ifndef UNTITLED2_IMPLEMENTATION_PIN_H
 #define UNTITLED2_IMPLEMENTATION_PIN_H
 
-#include <cassert>
 #include "IPin.h"
 
 template <typename TPort, int pinNum>
@@ -278,37 +275,26 @@ class Pin final : public IPin
   public:
     void Set() override
     {
-      TPort::Set(uint8_t(1U) << pinNum);
+      TPort::Set(uint32_t(1U) << pinNum);
     }
     
     void Reset() override
     {
-      //TPort::Reset(uint8_t(1U) << pinNum);
+      TPort::Reset(uint32_t(1U) << pinNum);
     }
     
     void Toggle() override
     {
-      TPort::Toggle(uint8_t(1U) << pinNum);
-    }
-    
-    bool GetState() const override
-    {
-      // Пока не реализуем (используется для кнопок)
-      assert(true);
+      TPort::Toggle(uint32_t(1U) << pinNum);
     }
 };
 
 #endif
 ----
 
-[NOTE]
-====
-Методы `Reset()` и `GetState()` оставлены заглушками по указанию
-преподавателя: на этом этапе они ещё не нужны. В ЛР2 используются
-только `Set()` и `Toggle()`, поэтому `GetState()` нигде не вызывается,
-а `Led::PutOut()` не используется. Гашение светодиодов и чтение их
-состояния появятся в следующих работах (кнопки, режимы).
-====
+Маска вывода 32-битная: при `pinNum = 8` или `9` значение
+`uint8_t(1U) << pinNum` обрезается до нуля и пины `PC8`/`PC9` не
+переключаются, поэтому используется `uint32_t`.
 
 == Этап 3. Реализация управления светодиодами (Led и ILed)
 
