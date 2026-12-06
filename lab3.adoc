@@ -255,6 +255,14 @@ public:
         ++step;
     }
 
+    std::uint32_t StepsPerPhase() const override
+    {
+        // Шаг переключает только один светодиод, поэтому фаза должна
+        // содержать целое число полных проходов по всем Size светодиодам.
+        const auto size = static_cast<std::uint32_t>(Size);
+        return (STEPS_PER_PHASE / size) * size;
+    }
+
 private:
     const std::array<ILed*, Size>& leds;
     std::size_t step;
@@ -326,8 +334,6 @@ ModeChess<ledsCount>  modeChess(leds);
 constexpr std::uint32_t modesCount = 3U;
 std::array<IMode*, modesCount> modes = {&modeBlink, &modeTree, &modeChess};
 
-constexpr std::uint32_t DELAYS_PER_10S = 100U;
-
 int main(void)
 {
   RCC::AHB1ENR::GPIOAEN::Enable::Set();
@@ -340,13 +346,20 @@ int main(void)
 
   std::uint32_t modeNumber = 0;
 
+  // Первый режим инициализируется до входа в цикл: после сброса
+  // состояние светодиодов не определено.
+  modes[modeNumber]->Init();
+
   while (1)
   {
-    for (std::uint32_t i = 0; i < DELAYS_PER_10S / ledsCount; ++i)
+    const std::uint32_t steps = modes[modeNumber]->StepsPerPhase();
+
+    for (std::uint32_t i = 0; i < steps; ++i)
     {
       modes[modeNumber]->Work();
-      delay(1000000);
+      delay(DELAY_CYCLES);
     }
+
     modeNumber = (modeNumber + 1) % modesCount;
     modes[modeNumber]->Init();
   }
@@ -355,8 +368,10 @@ int main(void)
 
 `main` не содержит ни одного упоминания конкретного режима: он
 запрашивает у текущего режима число шагов и вызывает `Work()`, пока
-фаза не закончится. Добавление нового режима сводится к новому классу
-и его регистрации в массиве `modes`.
+фаза не закончится. Число итераций `delay()` задано константой
+`DELAY_CYCLES = 1000000`, а не «магическим числом» в цикле, и не
+делится на количество светодиодов. Добавление нового режима сводится
+к новому классу и его регистрации в массиве `modes`.
 
 === Этап 4. Измерение длительности фаз
 
